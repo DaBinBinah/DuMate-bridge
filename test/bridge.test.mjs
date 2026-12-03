@@ -150,6 +150,21 @@ test("a follow-up continues the DuMate session and sends only the new message", 
   assert.ok(mock.calls.some((call) => call.method === "DELETE" && call.path === "/sessions/ses_mock1"));
 });
 
+test("a follow-up only continues the branch, instructions and tools the session has", async () => {
+  const mock = mockDuMate();
+  const fetchBridge = createChatFetch({ getKey: async () => sampleKey, fetcher: mock.fetcher, conversations: new Conversations() });
+  const ask = async (messages) => (await fetchBridge(...request({ model: "qwen4-max", messages }))).json();
+  await ask([{ role: "user", content: "hi" }]);
+  await ask([{ role: "user", content: "hi" }, { role: "assistant", content: "regenerated" }, { role: "user", content: "next" }]);
+  assert.equal(mock.sessions.length, 2);
+  await ask([{ role: "system", content: "new rules" }, { role: "user", content: "hi" }, { role: "assistant", content: "Hello world" }, { role: "user", content: "next" }]);
+  assert.equal(mock.sessions.length, 3);
+  const long = "x".repeat(120000);
+  await ask([{ role: "user", content: "hi" }, { role: "assistant", content: "Hello world" }, { role: "user", content: long }]);
+  const reply = await ask([{ role: "user", content: "hi" }, { role: "assistant", content: "Hello world" }, { role: "user", content: long }, { role: "assistant", content: "Hello world" }, { role: "user", content: "short" }]);
+  assert.equal(reply.choices[0].message.content, "Hello world");
+});
+
 test("official vendor context windows", () => {
   assert.deepEqual(contextLimit("gpt-6-1-sol"), { context: 1050000, input: 922000, output: 8192 });
   assert.equal(contextLimit("kimi-k31").context, 1048576);
