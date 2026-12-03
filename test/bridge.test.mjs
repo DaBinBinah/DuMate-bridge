@@ -12,7 +12,7 @@ const sampleKey = "test-key-for-mock-only";
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
 const event = (value) => `event: ${value.type}\ndata: ${JSON.stringify(value)}\n\n`;
 
-function mockDuMate({ tool = false, toolName = "magpie_get_weather", splitSse = false } = {}) {
+function mockDuMate({ tool = false, toolName = "magpie_get_weather", splitSse = false, twoMessages = false } = {}) {
   const calls = [];
   const sessions = [];
   let controller;
@@ -55,6 +55,10 @@ function mockDuMate({ tool = false, toolName = "magpie_get_weather", splitSse = 
           { type: "session.status_running" },
           { type: "event_delta", event_id: "sevt_msg", delta: { type: "content_delta", content: { type: "text", text: "Hello" } } },
           { type: "agent.message", id: "sevt_msg", content: [{ type: "text", text: "Hello world" }] },
+          ...(twoMessages ? [
+            { type: "event_delta", event_id: "sevt_msg2", delta: { type: "content_delta", content: { type: "text", text: "Done" } } },
+            { type: "agent.message", id: "sevt_msg2", content: [{ type: "text", text: "Done." }] },
+          ] : []),
           { type: "session.usage", usage: { input_tokens: 12, output_tokens: 2 } },
           { type: "session.status_idle", stop_reason: { type: "end_turn" } },
         );
@@ -131,6 +135,15 @@ test("streaming completion emits OpenAI chunks", async () => {
   assert.match(body, /"content":" world"/);
   assert.match(body, /"finish_reason":"stop"/);
   assert.match(body, /data: \[DONE\]/);
+});
+
+test("separate agent messages in one turn are not glued together", async () => {
+  const mock = mockDuMate({ twoMessages: true });
+  const fetchBridge = createChatFetch({ getKey: async () => sampleKey, fetcher: mock.fetcher });
+  const response = await fetchBridge(...request({ model: "qwen4-max", messages: [{ role: "user", content: "hi" }] }));
+  assert.equal((await response.json()).choices[0].message.content, "Hello world\n\nDone.");
+  const streamed = await fetchBridge(...request({ model: "qwen4-max", stream: true, messages: [{ role: "user", content: "hi" }] }));
+  assert.match(await streamed.text(), /"content":"\\n\\nDone"/);
 });
 
 test("streaming completion parses CRLF frames split across chunks", async () => {
