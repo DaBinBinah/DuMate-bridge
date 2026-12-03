@@ -6,7 +6,8 @@ import { join } from "node:path";
 import { DuMateBridgePlugin } from "../index.mjs";
 import { createChatFetch } from "../lib/bridge.mjs";
 import { cachedModelCatalog } from "../lib/catalog.mjs";
-import { DEFAULT_CONTEXT, DumateApi, modelCatalog } from "../lib/dumate.mjs";
+import { DEFAULT_CONTEXT, DumateApi, contextLimit, modelCatalog } from "../lib/dumate.mjs";
+import { Conversations } from "../lib/conversations.mjs";
 
 const sampleKey = "test-key-for-mock-only";
 const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
@@ -87,7 +88,8 @@ test("Magpie hooks and account-scoped model list", async () => {
   const discovered = await modelCatalog(new DumateApi(sampleKey, mockDuMate().fetcher));
   assert.equal(discovered["qwen4-max"].name, "qwen4-max");
   assert.equal(discovered["claude-haiku-5-5"].name, "claude-haiku-5-5");
-  assert.equal(discovered["qwen4-max"].limit.context, DEFAULT_CONTEXT);
+  assert.equal(discovered["qwen4-max"].limit.context, 1000000);
+  assert.equal(discovered["claude-haiku-5-5"].limit.context, 1000000);
 });
 
 test("model catalog snapshot is account-scoped and contains only model IDs", async () => {
@@ -101,7 +103,7 @@ test("model catalog snapshot is account-scoped and contains only model IDs", asy
     const offline = async () => { throw new Error("offline"); };
     const saved = await cachedModelCatalog(new DumateApi(sampleKey, offline), { cacheDir });
     assert.equal(saved["claude-haiku-5-5"].name, "claude-haiku-5-5");
-    assert.equal(saved["claude-haiku-5-5"].limit.context, DEFAULT_CONTEXT);
+    assert.equal(saved["claude-haiku-5-5"].limit.context, 1000000);
     const unauthorized = async () => json({ message: "expired" }, 401);
     await assert.rejects(cachedModelCatalog(new DumateApi(sampleKey, unauthorized), { cacheDir }), /DuMate 401/);
     await assert.rejects(cachedModelCatalog(new DumateApi("other-key", offline), { cacheDir }), /offline/);
@@ -110,7 +112,7 @@ test("model catalog snapshot is account-scoped and contains only model IDs", asy
   } finally { rmSync(cacheDir, { recursive: true, force: true }); }
 });
 
-test("nonstream completion deduplicates deltas and cleans session", async () => {
+test("nonstream completion deduplicates deltas and keeps the session for follow-ups", async () => {
   const mock = mockDuMate();
   const fetchBridge = createChatFetch({ getKey: async () => sampleKey, fetcher: mock.fetcher });
   const response = await fetchBridge(...request({ model: "qwen4-max", messages: [{ role: "user", content: "hi" }] }));
@@ -122,7 +124,36 @@ test("nonstream completion deduplicates deltas and cleans session", async () => 
   assert.equal(mock.sessions[0].agent.model, "qwen4-max");
   assert.equal(mock.sessions[0].agent.tools[0].default_config.enabled, false);
   assert.ok(mock.calls.every((call) => call.redirect === "error"));
+  assert.ok(!mock.calls.some((call) => call.method === "DELETE"));
+});
+
+test("a follow-up continues the DuMate session and sends only the new message", async () => {
+  const mock = mockDuMate();
+  let clock = 0;
+  const conversations = new Conversations({ now: () => clock });
+  const fetchBridge = createChatFetch({ getKey: async () => sampleKey, fetcher: mock.fetcher, conversations });
+  const first = [{ role: "system", content: "be brief" }, { role: "user", content: "hi" }];
+  await (await fetchBridge(...request({ model: "qwen4-max", messages: first }))).json();
+  const second = [...first, { role: "assistant", content: "Hello world" }, { role: "user", content: "again" }];
+  const reply = await fetchBridge(...request({ model: "qwen4-max", messages: second }));
+  assert.equal((await reply.json()).choices[0].message.content, "Hello world");
+  assert.equal(mock.sessions.length, 1);
+  const sent = mock.calls.filter((call) => call.path === "/sessions/ses_mock1/events" && call.method === "POST");
+  assert.deepEqual(sent.at(-1).body.events, [{ type: "user.message", content: [{ type: "text", text: "again" }] }]);
+  const edited = [first[0], { role: "user", content: "edited" }, { role: "assistant", content: "x" }, { role: "user", content: "again" }];
+  await (await fetchBridge(...request({ model: "qwen4-max", messages: edited }))).json();
+  assert.equal(mock.sessions.length, 2);
+  assert.match(mock.sessions[1].agent.system, /edited/);
+  clock = 31 * 60 * 1000;
+  conversations.prune();
+  await new Promise((resolve) => setTimeout(resolve, 0));
   assert.ok(mock.calls.some((call) => call.method === "DELETE" && call.path === "/sessions/ses_mock1"));
+});
+
+test("official vendor context windows", () => {
+  assert.deepEqual(contextLimit("gpt-6-1-sol"), { context: 1050000, input: 922000, output: 8192 });
+  assert.equal(contextLimit("kimi-k31").context, 1048576);
+  assert.equal(contextLimit("unknown-model").context, DEFAULT_CONTEXT);
 });
 
 test("streaming completion emits OpenAI chunks", async () => {

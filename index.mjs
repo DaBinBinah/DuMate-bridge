@@ -1,6 +1,6 @@
 import { DumateApi, BASE, modelEntry } from "./lib/dumate.mjs";
 import { cachedModelCatalog } from "./lib/catalog.mjs";
-import { createChatFetch } from "./lib/bridge.mjs";
+import { SESSION_HEADER, createChatFetch } from "./lib/bridge.mjs";
 
 const ID = "dumate-bridge";
 const fallbackModels = {
@@ -17,6 +17,11 @@ export const DuMateBridgePlugin = async ({ cacheDir } = {}) => ({
       api: BASE,
       models: fallbackModels,
     };
+  },
+  "chat.headers": async (input, output) => {
+    const providerId = input?.model?.providerID ?? input?.provider?.info?.id;
+    if (providerId !== ID || !input?.sessionID) return;
+    output.headers[SESSION_HEADER] = String(input.sessionID).slice(0, 128);
   },
   auth: {
     provider: ID,
