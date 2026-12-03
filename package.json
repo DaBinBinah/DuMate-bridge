@@ -1,6 +1,6 @@
 {
   "name": "dumate-bridge",
-  "version": "0.1.4",
+  "version": "0.1.6",
   "description": "DuMate Agent API provider plugin for Magpie",
   "repository": { "type": "git", "url": "https://github.com/DaBinBinah/DuMate-bridge.git" },
   "homepage": "https://github.com/DaBinBinah/DuMate-bridge#readme",
