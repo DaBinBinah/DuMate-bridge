@@ -1,5 +1,11 @@
 # DuMate-bridge
 
+<p align="center">
+  <a href="https://x.com/yedabinbinah"><img src="https://img.shields.io/badge/Follow-%40yedabinbinah-000000?style=for-the-badge&logo=x&logoColor=white" alt="Follow @yedabinbinah on X"></a>
+  <a href="https://github.com/DaBinBinah"><img src="https://img.shields.io/badge/GitHub-DaBinBinah-181717?style=for-the-badge&logo=github&logoColor=white" alt="GitHub DaBinBinah"></a>
+</p>
+<p align="center">👋 作者 <b>DaBin</b>，欢迎在 X（推特）关注我，第一时间获取插件更新，也欢迎交流和反馈！</p>
+
 **GitHub 源码仓库 · <https://github.com/DaBinBinah/DuMate-bridge>**
 
 DuMate-bridge 是 Magpie 的供应商插件。它把 Magpie 发来的 OpenAI Chat Completions 请求转换为百度搭子 DuMate Agent API 的会话与事件，再把回复转换回 Magpie 可用的格式。
